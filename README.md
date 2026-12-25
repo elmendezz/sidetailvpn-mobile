@@ -77,9 +77,29 @@ iPhone SideStore (Remote Endpoint 10.7.0.1)
 - **`setting link attributes: setsockopt: protocol not available`** in `tailscaled` log is non-fatal on Samsung 4.14 kernels; `tailscale0` still comes up if the `ip rule` entries above are present.
 - **`route get 10.7.0.1` must return `dev sidestore`** and **`route get <iPhone Tailscale IP> from 10.7.0.1 iif sidestore` must return `dev tailscale0 table 52`**.
 
+## V2 — Magisk module ZIP (built locally, not yet released)
+
+V2 packages everything into a single **Magisk module ZIP** (`sidetailvpn-mobile-V2.zip`) so Termux, Termux:Boot and manual `ip rule` / `tailscaled` setup are no longer required.
+
+Contents of the module (`/data/adb/modules/sidetailvpn_mobile/`):
+
+| File | Role |
+|---|---|
+| `module.prop` | Magisk module metadata (`id=sidetailvpn_mobile`, `version=v2.0`) |
+| `service.sh` | Waits for boot, ensures `/dev/net/tun`, installs `ip rule` 500/550/600, starts kernel-mode `tailscaled --tun=tailscale0`, then launches `sidestore_vpn.py` with Termux Python (no Termux:Boot needed) |
+| `sidestore_vpn.py` | V1 reflector core + `android_setup()` (idempotent `ip_forward`, rules and `iptables FORWARD` ACCEPT) + `announce_tailscale()` + `mdns_announcer()` |
+
+**Self-announcement (what "discover itself" can and cannot do):**
+
+- On boot, `announce_tailscale()` waits up to 90 seconds for the Tailscale socket and `tailscale0`, then applies `tailscale set --advertise-routes=10.7.0.1/32 --snat-subnet-routes=false --shields-up=false --netfilter-mode=off` automatically. No manual phone configuration after reboot.
+- `mdns_announcer()` answers DNS-SD queries on the LAN for `_sidetailvpn._tcp.local`, advertising `device_ip=10.7.0.1` and `sidetailvpn.local -> 10.7.0.1`.
+- **Honest limitation from SideStore's source (`ConnectionConfigView.swift`)**: in Remote Endpoint mode (`Use Local VPN` OFF), SideStore requires a manually entered **Device IP** and has no auto-discovery for it; its Bonjour `_remotepairing._tcp` auto-discovery only covers the Optional RemotePair Port on the iPhone's `lo0`, and Tailscale does not relay mDNS across the tailnet. So the iPhone still needs `10.7.0.1` typed **once** in SideStore, and Tailscale subnet route `10.7.0.1/32` still needs **one-time approval** in the admin console. After that, the phone announces and configures itself on every boot with zero manual steps on the phone.
+
+**Install V2:** flash `sidetailvpn-mobile-V2.zip` in Magisk and reboot (disable or remove the older `tailscale_systemless` module first so only one `tailscaled` instance runs). Approve `10.7.0.1/32` once in https://login.tailscale.com/admin/machines. Set SideStore Remote Endpoint IP `10.7.0.1`, remote port empty, and wait for `Reachable: Yes`.
+
 ## Roadmap
 
-Next local (unreleased) version: automatic self-discovery of the endpoint, so the phone is found without changing anything manually on the iPhone.
+V2 Magisk ZIP with self-announcement is implemented locally; V3 will explore automatic endpoint discovery on the iPhone side if SideStore ever exposes it for Remote Endpoint mode.
 
 ## Credits
 
